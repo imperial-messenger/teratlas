@@ -1,0 +1,149 @@
+package scan_test
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"fmt"
+	"io"
+	"testing"
+	"time"
+
+	"github.com/imperial-messenger/teratlas/internal/scan"
+	"github.com/imperial-messenger/teratlas/internal/testutil"
+)
+
+// memEngine は、ソケットを使わない検査エンジン（目印の並びを見つけたら infected）。
+type memEngine struct{}
+
+func (memEngine) Name() string                   { return "mem" }
+func (memEngine) Caps() scan.Caps                { return scan.Caps{} }
+func (memEngine) Ping(ctx context.Context) error { return nil }
+func (memEngine) Open(context.Context) (scan.Session, error) {
+	return &memSession{}, nil
+}
+
+type memSession struct {
+	buf   []byte
+	found bool
+}
+
+func (s *memSession) Write(p []byte) (int, error) {
+	s.buf = append(s.buf, p...)
+	if bytes.Contains(s.buf, testutil.Marker) {
+		s.found = true
+	}
+	if keep := len(testutil.Marker) - 1; len(s.buf) > keep {
+		s.buf = append([]byte(nil), s.buf[len(s.buf)-keep:]...)
+	}
+	return len(p), nil
+}
+
+func (s *memSession) Finish() scan.Verdict {
+	if s.found {
+		return scan.Verdict{Kind: scan.VerdictInfected, Detection: "Test.Mem"}
+	}
+	return scan.Verdict{Kind: scan.VerdictClean}
+}
+
+func (s *memSession) Abort() {}
+
+// stdlibAccepts は、標準の道具（別の実装）が、その入れ物を最後まで正しく読めるか。
+func stdlibAccepts(data []byte) bool {
+	head := data
+	if len(head) > 1024 {
+		head = head[:1024]
+	}
+	switch scan.Detect(head) {
+	case scan.FormatZip:
+		zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			return false
+		}
+		for _, f := range zr.File {
+			rc, err := f.Open()
+			if err != nil {
+				return false
+			}
+			_, err = io.Copy(io.Discard, rc)
+			_ = rc.Close()
+			if err != nil {
+				return false
+			}
+		}
+	case scan.FormatTar:
+		tr := tar.NewReader(bytes.NewReader(data))
+		for {
+			_, err := tr.Next()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				return false
+			}
+			if _, err := io.Copy(io.Discard, tr); err != nil {
+				return false
+			}
+		}
+	case scan.FormatGz:
+		gr, err := gzip.NewReader(bytes.NewReader(data))
+		if err != nil {
+			return false
+		}
+		if _, err := io.Copy(io.Discard, gr); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// extraFuzzSeeds は、FuzzScan の種に足したい入れ物を作る関数の置き場（ほかのテストファイルの init から足す）。
+var extraFuzzSeeds []func(testing.TB) []byte
+
+// FuzzScan は、壊れた zip・tar・gz を読ませて、落ちない・止まらない・clean を誤って出さないことを確かめる。
+//
+// 回していて「実行数が増えない（0/sec）」時間が長く続くのは、このテストが止まっているのではなく、
+// Go のファジングが「新しい経路を見つけた入力」を小さくする作業（既定で最大 60 秒）をしているため。
+// 続けて回すときは `-fuzzminimizetime 1s` を付けると、この待ちが短くなる。
+func FuzzScan(f *testing.F) {
+	seeds := [][]byte{
+		makeZip(f, []ent{{"a", fill(300), false}, {"b", withMarker(10, 10), true}}),
+		makeZip(f, []ent{{"a", fill(300), true}, {"b", fill(10), true}}),
+		makeTar(f, []ent{{"a", fill(600), false}, {"b", withMarker(20, 20), false}}),
+		makeGz(f, makeTar(f, []ent{{"a", fill(600), false}})),
+		makeGz(f, fill(1000)),
+		makeZip(f, []ent{{"in.zip", makeZip(f, []ent{{"x", fill(40), false}}), true}}),
+		[]byte("PK\x05\x06\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"),
+		[]byte("PK\x03\x04"),
+		{0x1f, 0x8b, 0x08},
+		insertGap(makeZip(f, []ent{{"a", fill(30), true}, {"b", fill(30), true}}), 5),
+	}
+	for _, mk := range extraFuzzSeeds {
+		seeds = append(seeds, mk(f))
+	}
+	for _, s := range seeds {
+		f.Add(s)
+		if len(s) > 10 {
+			f.Add(s[:len(s)/2])
+		}
+	}
+	lim := scan.Limits{MaxMembers: 50, MaxExpandedBytes: 1 << 20, MaxMemberBytes: 1 << 16, OverallMs: 5000}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		// 全体の時間の上限（5 秒）で必ず終わること。終わらない入力があれば、その先頭を出して落とす。
+		wd := time.AfterFunc(15*time.Second, func() {
+			panic(fmt.Sprintf("全体の時間の上限を過ぎても終わらない入力：長さ %d・先頭 %x", len(data), data[:min(len(data), 64)]))
+		})
+		defer wd.Stop()
+		res := scan.Run(context.Background(), scan.Config{
+			Source: newMem(data), Limits: lim, Engine: memEngine{}, ChunkBytes: 512, ProgressEvery: time.Hour,
+		})
+		if res.ErrorKind == scan.ErrInternal {
+			t.Fatalf("想定外の失敗（パニック）")
+		}
+		if res.Result == scan.ResultClean && !stdlibAccepts(data) {
+			t.Fatalf("clean を出したが、標準の道具は壊れていると言う")
+		}
+	})
+}

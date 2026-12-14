@@ -1,0 +1,5 @@
+/teratlas
+/teratlas-fixture
+/dist/
+*.test
+*.out

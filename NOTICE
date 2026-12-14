@@ -1,0 +1,46 @@
+TerAtlas
+========
+
+TerAtlas™ is an independent program. It is not part of ClamAV®, not affiliated with
+or endorsed by the ClamAV project or Cisco, and not derived from ClamAV.
+
+About ClamAV
+------------
+
+ClamAV® is a registered trademark of Cisco Systems, Inc. and/or its affiliates.
+
+- TerAtlas does not contain, bundle, copy or link to ClamAV code or libraries.
+- TerAtlas does not include ClamAV itself or its virus definition files.
+- TerAtlas only talks to a ClamAV daemon (clamd) that the user has installed separately,
+  by sending data over a Unix socket.
+- Users install ClamAV themselves from its official source, and obtain virus definitions
+  with the official tool (FreshClam) or with cvdupdate.
+
+The name "ClamAV" is used in this repository only to say which program TerAtlas can be
+used together with. It is not used as a name or logo of TerAtlas.
+
+Third-party code
+----------------
+
+TerAtlas uses only the Go standard library. It includes no third-party source code.
+
+TerAtlas is licensed under the MIT License. See LICENSE. TerAtlas™ is a trademark of Imperial Messenger Co., Ltd. See TRADEMARKS.md.
+
+---
+
+TerAtlas について（日本語）
+---------------------------
+
+TerAtlas™ は、独立したプログラムです。ClamAV® の一部ではなく、ClamAV のプロジェクトや Cisco とは関係がなく、
+その承認を受けたものでもありません。ClamAV から作った物でもありません。
+
+- ClamAV® は、Cisco Systems, Inc. および／またはその関連会社の登録商標です。
+- TerAtlas は、ClamAV のコードやライブラリを、含めず・同梱せず・写さず・つなぎません。
+- TerAtlas に、ClamAV 本体もウイルスの定義ファイルも入っていません。
+- TerAtlas は、利用者が別に入れた ClamAV の常駐の部品（clamd）に、Unix ソケットでデータを送って呼ぶだけです。
+- ClamAV は、利用者が正規の入手先から自分で入れてください。定義は、公式の道具（FreshClam）か cvdupdate で取ってください。
+- 「ClamAV」という名前は、TerAtlas を組み合わせて使える相手を示すためだけに、この中で使っています。TerAtlas の名前・ロゴには使っていません。
+
+外の部品：Go の標準の部品だけを使っています。外のソースコードは入っていません。
+
+TerAtlas は MIT ライセンスです（LICENSE を見てください）。TerAtlas™ は、Imperial Messenger Co., Ltd. の商標です（TRADEMARKS.md を見てください）。
