@@ -188,6 +188,10 @@ Failures (`errorKind`): `download_failed`, `download_timeout`, `url_expired`, `s
 - **`streamedBytes` (bytes streamed to the scan engine) is the main sign of progress.** `bytesRead` is the number of bytes fetched.
 - A caller should treat the run as alive only while `streamedBytes` is increasing. (While a tar.gz is being re-expanded to skip ahead after a retry,
   `streamedBytes` does not increase but `bytesRead` does.)
+- **While the scan engine is answering, the no-progress watch is paused.** After the last byte of a member is streamed, the counts do not grow
+  until the engine replies. During that wait, `streamedBytes` stays still but the run is alive: how long it may wait is decided by
+  `memberScanMs` (then `error` / `scan_timeout`) and `overallMs` (then `time_limit`), not by `noProgressMs`.
+  The no-progress watch (`noProgressMs`) applies while streaming, i.e. while a write to the engine stalls.
 
 ### Default limits
 
@@ -231,7 +235,7 @@ or it returns an empty reply (`clamd_closed`, `clamd_write_failed`, `clamd_unrea
   - nested (an archive inside a compressed stream): the **outer member** is retried, not the innermost one
     (a compressed stream cannot be re-read from the middle). For zip and stored zip windows held in memory, the inner member is retried.
 - Retries do not double-count members, expanded totals or limits (the reason a limit is hit does not change).
-  `streamedBytes` only grows. The overall time limit and the no-progress watch keep working during retries.
+  `streamedBytes` only grows. The overall time limit and the no-progress watch (while streaming) keep working during retries.
 - If the member has the marker, the result is `infected`. Where parts would be left skipped (for example after a sparse tar, where positions are lost),
   it does not retry and ends as `clamd_down`.
 - **Not retried:** `infected`, limits (`limits_exceeded`), `clamd_error`, `unknown_reply`, `scan_timeout`.
@@ -367,6 +371,9 @@ teratlas scan [-request 依頼の JSON のファイル]
 - **`streamedBytes`（検査エンジンに流したバイト数）が、進みの目安**です。`bytesRead` は取り寄せたバイト数です。
   呼ぶ側は、`streamedBytes` が増えているときだけ「まだ動いている」と見なせます（tar.gz を先頭から展開し直して読み飛ばしている間は
   `streamedBytes` は増えず、`bytesRead` が増えます）。
+- **検査エンジンが答えている間は、進みの止まりの見張りを止めます。** 中身の最後のバイトを流し終えてから、エンジンが答えるまでは、数えが増えません。
+  この待ちの間は `streamedBytes` が動かなくても、動いている状態です。待てる長さは、`noProgressMs` ではなく、`memberScanMs`（超えたら `error`／`scan_timeout`）と
+  `overallMs`（超えたら `time_limit`）が決めます。進みの止まりの見張り（`noProgressMs`）が効くのは、流している最中（エンジンへの書き込みが止まったとき）です。
 
 「調べきれず」の理由（`reason`）・失敗の種類（`errorKind`）・上限の初期値は、英語の節の表のとおりです。
 
@@ -396,7 +403,7 @@ teratlas scan [-request 依頼の JSON のファイル]
   - 入れ子（圧縮された流れの中の入れ物）：一番内側の中身ごとではなく、**外側の中身ごと**やり直します
     （圧縮された流れの途中からは読み直せないため）。メモリーの中の zip・無圧縮の zip の窓は、その中の中身ごとです。
 - やり直しで、中身の数・展開後の合計・上限の数えを二重に数えません（上限に当たる理由は変わりません）。
-  `streamedBytes` は流した分だけ増え、減りません。全体の時間の上限・進みの止まりの見張りは、やり直し中もそのまま効きます。
+  `streamedBytes` は流した分だけ増え、減りません。全体の時間の上限・進みの止まりの見張り（流している最中）は、やり直し中もそのまま効きます。
 - やり直した中身に目印があれば `infected` になります。飛ばした所が残る形（疎な tar のあとなど、位置が分からなくなった所）は、
   やり直さず `clamd_down` にします。
 - **やり直さない**もの：`infected`・上限（`limits_exceeded`）・`clamd_error`・`unknown_reply`・`scan_timeout`。

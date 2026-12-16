@@ -3,7 +3,9 @@ package scan_test
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -152,13 +154,76 @@ func TestOverallTimeLimit(t *testing.T) {
 }
 
 func TestNoProgressIsError(t *testing.T) {
+	// 流している最中に、エンジンが受けなくなって（Write が戻らない）進みが止まる。
+	// OS のため込みの大きさに頼らないよう、止まるのはまねのエンジンの Write。
 	f := testutil.StartFakeClamd(t)
-	f.DelayPerChunk = 3 * time.Second
+	eng := &stallEngine{Engine: clamd.New(f.Socket(), clamd.Options{ChunkBytes: 1000}), stallFrom: 1}
 	start := time.Now()
-	res := runOn(t, f, fill(5000), opts{chunk: 1000, limits: scan.Limits{NoProgressMs: 150}})
+	res := scan.Run(context.Background(), scan.Config{
+		Source: newMem(fill(5000)), Engine: eng, ChunkBytes: 1000,
+		Limits: scan.Limits{NoProgressMs: 150},
+	})
 	wantResult(t, res, scan.ResultError, scan.ErrNoProgress)
 	if time.Since(start) > 2*time.Second {
 		t.Fatalf("進みが止まったのに、止めるのが遅い: %v", time.Since(start))
+	}
+	eng.wantReleased(t)
+}
+
+// stallEngine は、stallFrom 番目（1 から数える）以降に開いた受け皿の Write を、止める合図（ctx か Abort）が来るまで戻さない。
+// 流している最中に受けなくなったエンジンの模擬。OS のため込みの大きさには頼らない。
+type stallEngine struct {
+	scan.Engine
+	stallFrom int32
+	opens     atomic.Int32
+	blocked   atomic.Int32 // いま Write で止まっている数
+	everHeld  atomic.Int32 // 止まった回数
+}
+
+func (e *stallEngine) Open(ctx context.Context) (scan.Session, error) {
+	s, err := e.Engine.Open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if e.opens.Add(1) < e.stallFrom {
+		return s, nil
+	}
+	return &stallSession{Session: s, ctx: ctx, e: e, abort: make(chan struct{})}, nil
+}
+
+type stallSession struct {
+	scan.Session
+	ctx   context.Context
+	e     *stallEngine
+	abort chan struct{}
+	once  sync.Once
+}
+
+func (s *stallSession) Write(p []byte) (int, error) {
+	s.e.blocked.Add(1)
+	s.e.everHeld.Add(1)
+	defer s.e.blocked.Add(-1)
+	select {
+	case <-s.ctx.Done():
+		return 0, s.ctx.Err()
+	case <-s.abort:
+		return 0, errors.New("aborted")
+	}
+}
+
+func (s *stallSession) Abort() {
+	s.once.Do(func() { close(s.abort) })
+	s.Session.Abort()
+}
+
+// wantReleased は、止まった Write が全部解かれた（残っていない）ことと、実際に止まったことを確かめる。
+func (e *stallEngine) wantReleased(t *testing.T) {
+	t.Helper()
+	if e.everHeld.Load() == 0 {
+		t.Fatal("Write が止まっていない（試験の前提が崩れている）")
+	}
+	if n := e.blocked.Load(); n != 0 {
+		t.Fatalf("止まった Write が残っている: %d", n)
 	}
 }
 

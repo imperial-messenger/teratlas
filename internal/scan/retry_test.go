@@ -241,14 +241,21 @@ func TestOverallTimeLimitStillAppliesWhileRetrying(t *testing.T) {
 // 進みの止まりの見張りも、やり直し中も効く。
 func TestNoProgressStillAppliesWhileRetrying(t *testing.T) {
 	f := testutil.StartFakeClamd(t)
-	f.DelayPerChunk = 3 * time.Second
-	f.DieOn(false, 1) // 1回切れたあと、やり直しの最中に進みが止まる
+	f.DieOn(false, 1) // 1回目は切れる。やり直し（2回目）の流している最中に、エンジンが受けなくなる
+	eng := &stallEngine{Engine: clamd.New(f.Socket(), clamd.Options{ChunkBytes: 1000}), stallFrom: 2}
 	start := time.Now()
-	res := runOn(t, f, makeTar(t, []ent{{"a", fill(5000), false}}), opts{chunk: 1000, limits: scan.Limits{NoProgressMs: 150}})
+	res := scan.Run(context.Background(), scan.Config{
+		Source: newMem(makeTar(t, []ent{{"a", fill(5000), false}})), Engine: eng, ChunkBytes: 1000,
+		Limits: scan.Limits{NoProgressMs: 150},
+	})
 	wantResult(t, res, scan.ResultError, scan.ErrNoProgress)
 	if time.Since(start) > 2*time.Second {
 		t.Fatalf("止めるのが遅い: %v", time.Since(start))
 	}
+	if f.Streams.Load() < 1 {
+		t.Fatal("1回目の流しが無い（やり直しの試験になっていない）")
+	}
+	eng.wantReleased(t)
 }
 
 // 流したバイト数（進み）は、やり直しでも減らない。

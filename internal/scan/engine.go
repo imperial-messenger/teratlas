@@ -29,6 +29,8 @@ type Caps struct {
 type Session interface {
 	Write(p []byte) (int, error)
 	// Finish は、流れの終わりを伝えて答えを受け取る。受け皿は閉じられる。
+	// 答えを待つ間は、本体は進みの止まりを見張らない。そのため、待ちに上限をつける（待ちの期限を過ぎたら
+	// エラーの答えを返す）のは、エンジンの務め。Abort か、本体の止める合図で、待ちは解かれる。
 	Finish() Verdict
 	// Abort は、答えを待たずに受け皿を閉じる。
 	Abort()

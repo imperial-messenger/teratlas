@@ -66,6 +66,8 @@ type counters struct {
 	streamed  atomic.Int64
 	members   atomic.Int64
 	expanded  atomic.Int64
+	// waiting は、流し終えて、検査エンジンの答えを待っている中身の数。
+	waiting atomic.Int64
 }
 
 type state struct {
@@ -158,7 +160,11 @@ func (st *state) monitor(stop <-chan struct{}, cancel context.CancelCauseFunc) {
 		case <-stop:
 			return
 		case <-tick.C:
-			if cur := st.activity(); cur != last {
+			// 答えを待っている間は、数えが増えなくても、止まったとは見ない（待ちの長さは、エンジンの
+			// 待ちの上限と全体の時間が決める）。待ち終えたら、そこからまた数える。
+			if st.c.waiting.Load() > 0 {
+				last, lastChange = st.activity(), time.Now()
+			} else if cur := st.activity(); cur != last {
 				last, lastChange = cur, time.Now()
 			} else if time.Since(lastChange) > np {
 				cancel(errNoProgress)
@@ -622,7 +628,12 @@ func (st *state) engineScan(r *bufio.Reader) error {
 				}
 			}
 			if _, werr := sess.Write(st.chunk[:n]); werr != nil {
-				return st.applyVerdict(sess.Finish())
+				v := st.finish(sess)
+				if v.Kind == VerdictClean {
+					// 全部を渡せていないのに clean という答えは信じない。
+					return &KindError{Kind: ErrClamdWrite}
+				}
+				return st.applyVerdict(v)
 			}
 			st.c.streamed.Add(int64(n))
 		}
@@ -632,14 +643,21 @@ func (st *state) engineScan(r *bufio.Reader) error {
 		if rerr != nil {
 			// 読めなくなったとき、そこまでにウイルスが見つかっていれば、それを優先する。
 			if sess != nil {
-				if v := sess.Finish(); v.Kind == VerdictInfected {
+				if v := st.finish(sess); v.Kind == VerdictInfected {
 					return st.applyVerdict(v)
 				}
 			}
 			return rerr
 		}
 	}
-	return st.applyVerdict(sess.Finish())
+	return st.applyVerdict(st.finish(sess))
+}
+
+// finish は、流れの終わりを伝えて答えを待つ。待っている間は、進みの止まりの見張りを止める。
+func (st *state) finish(sess Session) Verdict {
+	st.c.waiting.Add(1)
+	defer st.c.waiting.Add(-1)
+	return sess.Finish()
 }
 
 func (st *state) applyVerdict(v Verdict) error {
