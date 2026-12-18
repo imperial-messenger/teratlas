@@ -139,7 +139,7 @@ type control struct {
 // Main は、コマンドの本体。終了コードを返す。
 func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) < 1 || args[0] != "scan" {
-		_, _ = io.WriteString(stderr, "usage: teratlas scan [-request file]\n")
+		_, _ = io.WriteString(stderr, "usage: teratlas scan [-request file] | teratlas version\n")
 		return ExitBadReq
 	}
 	fs := flag.NewFlagSet("scan", flag.ContinueOnError)

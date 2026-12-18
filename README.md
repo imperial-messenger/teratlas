@@ -110,8 +110,10 @@ teratlas-fixture -format tar -members 50 -member-size 1GB -marker last -marker-a
 
 ```
 teratlas scan [-request <JSON file>]
+teratlas version
 ```
 
+- `teratlas version` prints one line, `teratlas <version>` (`dev` when the build carries no version information).
 - The request is JSON. Without `-request` it is read from the **first line of standard input**.
 - The result is **one JSON line on standard output**.
 - Progress is **one JSON line at a time on standard error** (every 5 seconds by default).
@@ -346,8 +348,10 @@ teratlas-fixture -format tar -members 50 -member-size 1GB -marker last -marker-a
 
 ```
 teratlas scan [-request 依頼の JSON のファイル]
+teratlas version
 ```
 
+- `teratlas version` は `teratlas <版>` を1行出します（版の情報が無い組み立てでは `dev`）。
 - 依頼は JSON。`-request` が無ければ、**標準入力の最初の1行**から読みます。
 - 結果は、**標準出力に JSON を1行**。
 - 進みは、**標準エラーに1行ずつの JSON**（既定は5秒ごと）。

@@ -127,7 +127,7 @@ func TestUsageLine(t *testing.T) {
 	if code := Main(nil, strings.NewReader(""), &out, &errOut); code != ExitBadReq {
 		t.Fatalf("終了コード %d", code)
 	}
-	if got := errOut.String(); got != "usage: teratlas scan [-request file]\n" || out.Len() != 0 {
+	if got := errOut.String(); got != "usage: teratlas scan [-request file] | teratlas version\n" || out.Len() != 0 {
 		t.Fatalf("使い方の行が違う：%q（標準出力 %q）", got, out.String())
 	}
 }
