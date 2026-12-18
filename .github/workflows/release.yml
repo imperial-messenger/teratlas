@@ -1,0 +1,75 @@
+name: release
+
+# タグ v* の push だけで動く。下書き（draft）のリリースを作るところまで。公開（Publish）は、中身を確かめて人が画面で押す。
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # 外の Action は、GitHub 公式の 2 つだけ。版は commit の番号で固定（タグは付け替えられるため）。
+      # 番号は、各リポのリリースの頁（releases/tag/<版>）の commit のリンクで確かめた物。更新するときも、頁で確かめてから置き換える。
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: build
+        run: go build ./...
+
+      - name: gofmt
+        run: |
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then
+            echo "gofmt が直す必要のあるファイル:"
+            echo "$out"
+            exit 1
+          fi
+
+      - name: vet
+        run: go vet ./...
+
+      - name: test
+        run: go test -race -count=1 ./...
+
+  draft:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # タグの名前は、命令の文に直接差し込まず、環境変数（GITHUB_REF_NAME）で受け取る。
+      - name: build
+        run: |
+          VERSION="$GITHUB_REF_NAME" TARGETS="linux/amd64 linux/arm64" scripts/build-release.sh dist
+          scripts/release-notes.sh "$GITHUB_REF_NAME" >"$RUNNER_TEMP/notes.md"
+
+      - name: draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --draft \
+            --verify-tag \
+            --title "TerAtlas $GITHUB_REF_NAME" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            dist/teratlas-linux-amd64 dist/teratlas-linux-arm64 dist/SHA256SUMS
