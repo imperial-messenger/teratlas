@@ -60,13 +60,31 @@ Every run read the whole archive and found a harmless, self-made test pattern pl
 - **Neither ClamAV nor its definitions are included in this repository or in anything built from it.**
 - See [NOTICE](NOTICE).
 
-## Build and test
+## Install
 
-To install (Go is required):
+**From a release (Linux, amd64 or arm64; Go is not needed).**
+Download `teratlas-linux-amd64` or `teratlas-linux-arm64`, together with `SHA256SUMS`, from the
+[releases page](https://github.com/imperial-messenger/teratlas/releases). Then check the file, make it executable and run it
+(replace `amd64` with `arm64` if that is what you downloaded):
+
+```
+sha256sum -c --ignore-missing SHA256SUMS
+chmod +x teratlas-linux-amd64
+./teratlas-linux-amd64 version
+```
+
+The check must print `teratlas-linux-amd64: OK`. If it does not, do not use the file.
+Put it wherever you like (for example as `teratlas` in a directory on your `PATH`).
+
+**With Go** (any platform Go can build for):
 
 ```
 go install github.com/imperial-messenger/teratlas/cmd/teratlas@latest
 ```
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed.
+
+## Build and test
 
 Only the Go standard library is used (no external dependencies).
 
@@ -299,13 +317,30 @@ TerAtlas が圧縮ファイルを流し読みして運び、ClamAV が見分け�
 - **ClamAV 本体も定義ファイルも、このリポジトリにも、ここから作る物にも入っていません。**
 - [NOTICE](NOTICE) も見てください。
 
-## 作り方・試験
+## 入れ方
 
-入れ方（Go が必要です）：
+**リリースから落とす（Linux の amd64・arm64。Go は要りません）。**
+[リリースの頁](https://github.com/imperial-messenger/teratlas/releases) から、`teratlas-linux-amd64` か `teratlas-linux-arm64` と、
+`SHA256SUMS` を落とします。改ざんが無いか確かめてから、実行の許可を付けて動かします（arm64 を落としたときは `amd64` を `arm64` に）：
+
+```
+sha256sum -c --ignore-missing SHA256SUMS
+chmod +x teratlas-linux-amd64
+./teratlas-linux-amd64 version
+```
+
+確かめの結果が `teratlas-linux-amd64: OK` にならないときは、そのファイルを使わないでください。
+置き場所は自由です（たとえば `PATH` の通ったフォルダーに `teratlas` という名前で置く）。
+
+**Go で入れる**（Go で組み立てられる環境ならどれでも）：
 
 ```
 go install github.com/imperial-messenger/teratlas/cmd/teratlas@latest
 ```
+
+変わった所は [CHANGELOG.md](CHANGELOG.md) を見てください。
+
+## 作り方・試験
 
 Go の標準の部品だけで作っています（外の部品はありません）。
 
