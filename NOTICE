@@ -1,7 +1,7 @@
 TerAtlas
 ========
 
-TerAtlas™ is an independent program. It is not part of ClamAV®, not affiliated with
+TerAtlas is an independent program. It is not part of ClamAV®, not affiliated with
 or endorsed by the ClamAV project or Cisco, and not derived from ClamAV.
 
 About ClamAV
@@ -24,14 +24,14 @@ Third-party code
 
 TerAtlas uses only the Go standard library. It includes no third-party source code.
 
-TerAtlas is licensed under the MIT License. See LICENSE. TerAtlas™ is a trademark of Imperial Messenger Co., Ltd. See TRADEMARKS.md.
+TerAtlas is licensed under the MIT License. See LICENSE. TerAtlas is a trademark of Imperial Messenger Co., Ltd. See TRADEMARKS.md.
 
 ---
 
 TerAtlas について（日本語）
 ---------------------------
 
-TerAtlas™ は、独立したプログラムです。ClamAV® の一部ではなく、ClamAV のプロジェクトや Cisco とは関係がなく、
+TerAtlas は、独立したプログラムです。ClamAV® の一部ではなく、ClamAV のプロジェクトや Cisco とは関係がなく、
 その承認を受けたものでもありません。ClamAV から作った物でもありません。
 
 - ClamAV® は、Cisco Systems, Inc. および／またはその関連会社の登録商標です。
@@ -43,4 +43,4 @@ TerAtlas™ は、独立したプログラムです。ClamAV® の一部では�
 
 外の部品：Go の標準の部品だけを使っています。外のソースコードは入っていません。
 
-TerAtlas は MIT ライセンスです（LICENSE を見てください）。TerAtlas™ は、Imperial Messenger Co., Ltd. の商標です（TRADEMARKS.md を見てください）。
+TerAtlas は MIT ライセンスです（LICENSE を見てください）。TerAtlas は、Imperial Messenger Co., Ltd. の商標です（TRADEMARKS.md を見てください）。

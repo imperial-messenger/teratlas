@@ -1,6 +1,6 @@
 # TerAtlas
 
-**TerAtlas™ is a carrier for virus scanning of large archives. It is used together with the ClamAV® antivirus engine.**
+**TerAtlas is a carrier for virus scanning of large archives. It is used together with the ClamAV® antivirus engine.**
 TerAtlas streams through an archive and carries each member to ClamAV; ClamAV does the recognizing.
 **They run together, but they are distributed separately.**
 
@@ -275,7 +275,7 @@ MIT License. See [LICENSE](LICENSE). Copyright (c) 2026 Imperial Messenger Co., 
 
 # 日本語
 
-**TerAtlas™ は、ClamAV® のウイルス検査エンジンと組み合わせて使う、大容量向けのウイルスチェックの運び役**です。
+**TerAtlas は、ClamAV® のウイルス検査エンジンと組み合わせて使う、大容量向けのウイルスチェックの運び役**です。
 TerAtlas が圧縮ファイルを流し読みして運び、ClamAV が見分けます。**動かすときはセット、配るときは別々**です。
 
 名前は *Tera*（テラ）＋ *Atlas*（アトラス：大きな物を肩に担いで運ぶ者）から。
@@ -460,9 +460,9 @@ MIT ライセンスです。[LICENSE](LICENSE) を見てください。Copyright
 
 ---
 
-TerAtlas™ is a trademark of Imperial Messenger Co., Ltd. See [TRADEMARKS.md](TRADEMARKS.md).
+TerAtlas is a trademark of Imperial Messenger Co., Ltd. See [TRADEMARKS.md](TRADEMARKS.md).
 
-TerAtlas™ は、Imperial Messenger Co., Ltd. の商標です。[TRADEMARKS.md](TRADEMARKS.md) を見てください。
+TerAtlas は、Imperial Messenger Co., Ltd. の商標です。[TRADEMARKS.md](TRADEMARKS.md) を見てください。
 
 ClamAV® is a registered trademark of Cisco Systems, Inc. and/or its affiliates. TerAtlas is not affiliated with or endorsed by Cisco.
 

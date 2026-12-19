@@ -5,7 +5,7 @@
 
 ## v0.1.0
 
-First release. TerAtlas™ is a carrier for virus scanning of large archives, used together with the ClamAV® antivirus engine.
+First release. TerAtlas is a carrier for virus scanning of large archives, used together with the ClamAV® antivirus engine.
 
 **What it does**
 
@@ -35,7 +35,7 @@ First release. TerAtlas™ is a carrier for virus scanning of large archives, us
 
 ## v0.1.0
 
-最初のリリースです。TerAtlas™ は、ClamAV® のウイルス検査エンジンと組み合わせて使う、大容量向けのウイルスチェックの運び役です。
+最初のリリースです。TerAtlas は、ClamAV® のウイルス検査エンジンと組み合わせて使う、大容量向けのウイルスチェックの運び役です。
 
 **できること**
 
