@@ -21,7 +21,7 @@ The name is *Tera* + *Atlas*: the figure who carries something huge on their sho
 
 - Archive formats other than zip, tar and gz (7z, rar, bz2, xz, zstd, split archives, sparse tar files, …) are reported as "could not fully inspect" (`unsupported_format`).
 - Encrypted members are reported as "could not fully inspect" (`encrypted`).
-- A **single** file larger than 2,000,000,000 bytes inside an archive cannot be inspected completely; it is reported honestly as "could not fully inspect" (`oversize`).
+- A **single** file larger than 2,000,000,000 bytes inside an archive cannot be inspected completely; it is reported honestly as "could not fully inspect" (`oversize`), and how many such members were left out is reported in `omitted`.
 - TerAtlas does not recognize malware by itself. What is found depends entirely on ClamAV and its definitions.
 
 ## Measured results
@@ -160,6 +160,12 @@ teratlas version
 - Other optional items: `fetch` (`retries`, `backoffMs`, `urlWaitMs`, `attemptTimeoutMs`, `parallel`, `chunkBytes`), `progressMs`, `engineRetryMs`.
   - `fetch.parallel`: how many Range requests are kept in flight at once while reading a URL from the start (default 8; `1` = one at a time, 1–32). The contents still reach the scan engine strictly in order.
   - `fetch.chunkBytes`: the size of each of those Range requests (default 16 MiB, 64 KiB–256 MiB). Read-ahead holds at most `parallel × chunkBytes` (at most 1 GiB), so memory does not grow with the archive size.
+- `early` (v0.2.0 and later; optional, **off unless asked for**): `{"omitOversize":true,"giveUp":true,"giveUpGraceMs":120000,"giveUpHoldMs":60000}`.
+  - `early.omitOversize`: members that the table of contents (zip) or the header (tar, tar.gz) already shows to be larger than `limits.maxMemberBytes` are left out **before** they are streamed, and counted in `omitted` (see Result). For zip the bytes of such a member are not fetched at all (reading resumes just after it); for tar and tar.gz they are read and thrown away as before. A single gz stream is unchanged (counted while streaming). Left-out members do not count toward the expanded total. The outcome (the result, `omitted`, the members inspected) is the same as without this item.
+  - `early.giveUp`: stop early when the scan will not finish within the overall time limit. From the share of the archive already read (fetched bytes, plus bytes skipped by `omitOversize`, divided by the archive size) and the elapsed time, it projects the end. If the projected end is later than `limits.overallMs` **continuously** for `giveUpHoldMs` (default 60,000), the run ends with `skipped_archive` / `time_limit`. Nothing is checked during the first `giveUpGraceMs` (default 120,000), so a slow start is not mistaken for a slow scan. Once the whole archive has been read, it never gives up. Both values must be 0 or more (0 or absent = the default).
+  - Without `early` (or with `{}`), the run behaves exactly as in v0.1.0.
+  - ⚠ **Requests reject unknown items (`bad_request`). Sending `early` to an older TerAtlas (v0.1.x) is rejected.** Send it only to v0.2.0 or later.
+  - The default for `limits.maxMembers` (100,000) is unchanged. A caller that expects more members passes a larger value itself.
 
 Pass the URL on **standard input**, not as a command-line argument, so it does not show up in the process list.
 Logs, results and progress never contain URLs, file names or member names.
@@ -170,9 +176,14 @@ Logs, results and progress never contain URLs, file names or member names.
 {"type":"result","result":"clean","scannedBytes":53687091200,"stats":{"members":812,"expandedBytes":61234567890,"depth":1,"ms":3120450,"requests":812}}
 {"type":"result","result":"infected","detection":"Test.Name-1","scannedBytes":null,"stats":{"members":415}}
 {"type":"result","result":"skipped_archive","reason":"unscanned_gap","scannedBytes":53687091200,"stats":{"members":812}}
+{"type":"result","result":"skipped_archive","reason":"oversize","omitted":{"oversize":3,"other":false},"scannedBytes":53687091200,"stats":{"members":812}}
 {"type":"result","result":"error","errorKind":"clamd_down","scannedBytes":null,"stats":{"members":120}}
 ```
 
+- `omitted` (v0.2.0 and later) is written only on a `skipped_archive` result, and only when at least one member was left out for being larger than `limits.maxMemberBytes`.
+  `oversize` is how many were left out (a member that is retried is not counted twice). `other` is `true` when there is also some other reason the archive could not be fully inspected.
+  `reason` keeps the same names as before: it is `oversize` when size is the only reason; when `other` is `true` it names the other reason with the highest priority.
+  The result is always `skipped_archive`, never `clean`.
 - Priority: `infected` > `error` > `skipped_archive` > `clean`.
 - `clean` only when every byte of the archive was accounted for, every member was clean, no limit was hit, and there was no encrypted or unsupported member.
   `scannedBytes` is the archive itself (the size that was fetched).
@@ -182,7 +193,7 @@ Logs, results and progress never contain URLs, file names or member names.
 
 | reason | meaning |
 |---|---|
-| `oversize` | one member is too large (default 2,000,000,000 bytes) |
+| `oversize` | one or more members are too large (default 2,000,000,000 bytes each); how many is in `omitted.oversize` |
 | `too_big_total` | the expanded total is too large |
 | `too_many` | too many members |
 | `time_limit` | the overall time limit |
@@ -226,6 +237,9 @@ Failures (`errorKind`): `download_failed`, `download_timeout`, `url_expired`, `s
 | time without progress | 5 min |
 | time to stream one member to the engine | 10 min |
 | size of the table of contents | 128 MiB |
+| `early.giveUpGraceMs` (only with `early.giveUp`) | 120,000 ms (nothing is checked before this) |
+| `early.giveUpHoldMs` (only with `early.giveUp`) | 60,000 ms (the projection must stay over the limit this long) |
+| `early.omitOversize` / `early.giveUp` | off (v0.1.0 behaviour) |
 
 ## Formats
 
@@ -292,7 +306,7 @@ TerAtlas が圧縮ファイルを流し読みして運び、ClamAV が見分け�
 
 - zip・tar・gz 以外の入れ物（7z・rar・bz2・xz・zstd・分割・tar の疎なファイルなど）は、「調べきれず」（`unsupported_format`）。
 - 暗号つきの中身は「調べきれず」（`encrypted`）。
-- 入れ物の中の **単体の** ファイルが 2,000,000,000 バイトを超えるときは、調べきれません。正直に「調べきれず」（`oversize`）と返します。
+- 入れ物の中の **単体の** ファイルが 2,000,000,000 バイトを超えるときは、調べきれません。正直に「調べきれず」（`oversize`）と返し、外した中身の数を `omitted` に載せます。
 - TerAtlas 自身はウイルスを見分けません。見つかるかどうかは、ClamAV とその定義しだいです。
 
 ## 実測
@@ -404,7 +418,20 @@ teratlas version
 - `workDir`：TerAtlas は何も書きません。始めに、名前が `teratlas-` で始まる残り物だけを消します。
 - `fetch.parallel`：URL を先頭から読むとき、同時に出しておく Range の数（初期値 8。`1` なら1本ずつ。1〜32）。中身は、検査エンジンへ必ず先頭から順に流れます。
 - `fetch.chunkBytes`：その Range 1回の大きさ（初期値 16 MiB。64 KiB〜256 MiB）。先読みで持つのは `parallel × chunkBytes`（最大 1 GiB）までで、入れ物の大きさに比例して増えません。
+- `early`（v0.2.0 以降・省略できる・**頼んだときだけ動く**）：`{"omitOversize":true,"giveUp":true,"giveUpGraceMs":120000,"giveUpHoldMs":60000}`。
+  - `early.omitOversize`：目次（zip）やヘッダー（tar・tar.gz）の大きさで、`limits.maxMemberBytes` を超えると分かる中身を、**流す前に**外して `omitted` に数えます。
+    zip は、その中身のバイトを取り寄せもしません（中身の直後から読みを続けます）。tar・tar.gz は、これまでどおり読み捨てます。gz（1本）は今のまま（流しながら数える）です。
+    外した中身は、展開後の合計に数えません。結果（結果の種類・`omitted`・検査した中身）は、この項目が無いときと同じです。
+  - `early.giveUp`：全体の時間の上限までに終わりそうにないと見えたら、早めにやめます。読んだ割合（取り寄せたバイト＋`omitOversize` で飛ばしたバイト、÷入れ物の大きさ）と経った時間から終わりを見積もり、
+    見積もりが `limits.overallMs` を超える状態が `giveUpHoldMs`（既定 60,000）のあいだ**続けて**いたら、`skipped_archive`／`time_limit` で終えます。
+    始めの `giveUpGraceMs`（既定 120,000）の間は何も見ません（立ち上がりの遅さで誤ってやめないため）。入れ物を全部読み終えたあとは、やめません。2つの値は 0 以上（0 や無しは既定）です。
+  - `early` が無い（または `{}`）ときは、v0.1.0 とまったく同じ動きです。
+  - ⚠ **依頼は、知らない項目を断ります（`bad_request`）。古い TerAtlas（v0.1.x）に `early` を送ると、断られます。** v0.2.0 以降にだけ送ってください。
+  - `limits.maxMembers` の既定（100,000）は変えていません。もっと多い中身を持つ入れ物を扱う呼ぶ側は、大きい値を自分で渡してください。
 - URL は、プロセス一覧に出ないよう、コマンドの引数ではなく**標準入力**で渡してください。ログ・結果・進みには、URL・ファイル名・中身の名前を出しません。
+- `omitted`（v0.2.0 以降）：`skipped_archive` のときだけ、`limits.maxMemberBytes` を超えて外した中身が1つ以上あるときだけ付きます。
+  `oversize` は外した中身の数（やり直した中身は二重に数えません）。`other` は、その数のほかにも調べきれなかった理由があるとき `true`。
+  `reason` の名前は今までと同じです：大きさだけが理由なら `oversize`、`other` が `true` のときは、ほかの理由のうち優先が一番高いものが入ります。結果は必ず `skipped_archive` で、`clean` にはなりません。
 - 優先は `infected` ＞ `error` ＞ `skipped_archive` ＞ `clean`。`clean` は、入れ物の全部のバイトが数えられ、全部の中身が clean で、上限に当たらず、
   暗号つき・対応外の中身が1つも無いときだけ。結果の行が出ないで終わったときは、呼んだ側が「失敗」として扱ってください（`clean` にしないこと）。
 - **`streamedBytes`（検査エンジンに流したバイト数）が、進みの目安**です。`bytesRead` は取り寄せたバイト数です。
@@ -415,6 +442,8 @@ teratlas version
   `overallMs`（超えたら `time_limit`）が決めます。進みの止まりの見張り（`noProgressMs`）が効くのは、流している最中（エンジンへの書き込みが止まったとき）です。
 
 「調べきれず」の理由（`reason`）・失敗の種類（`errorKind`）・上限の初期値は、英語の節の表のとおりです。
+`early` の初期値：`giveUpGraceMs` 120,000（この間は見ない）・`giveUpHoldMs` 60,000（見積もりが上限を超えたまま、この間続いたらやめる）。`omitOversize`・`giveUp` は、頼まなければ動きません。
+「調べきれず」の表の `oversize` は、1つ以上の中身が大きすぎること（初期値は1つ 2,000,000,000 バイト）で、外した数は `omitted.oversize` にあります。
 
 ## 形式
 

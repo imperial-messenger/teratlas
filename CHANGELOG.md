@@ -3,6 +3,30 @@
 - English: this page (first half)
 - 日本語：このページの後半（[日本語](#変更履歴)）
 
+## v0.2.0
+
+Reports how many members were left out for being too large, and adds two opt-in behaviours for very large archives. A request that does not use the new items gets the same results as v0.1.0, except for the extra `omitted` line described below.
+
+**New**
+
+- **`omitted` in the result.** When members were left out because they exceeded the single-member size limit (`maxMemberBytes`, default 2,000,000,000 bytes), the result now carries `"omitted":{"oversize":3,"other":false}`: how many members were left out, and whether there is also some other reason the archive could not be fully inspected (`other`). It is written only on a `skipped_archive` result and only when the count is 1 or more. A member that is retried after a scan-engine stop is not counted twice. The result is still `skipped_archive`, never `clean`.
+- **`early.omitOversize` (request, opt-in).** Members that the table of contents (zip) or the header (tar, tar.gz) already shows to be over the single-member limit are left out *before* anything is streamed. For zip, the bytes of such a member are not even fetched: reading continues from just after it. Left-out members are not added to the expanded total. A single gz stream is unchanged (it is counted while it streams).
+- **`early.giveUp` (request, opt-in).** Stops early when the scan is clearly not going to finish within the overall time limit. It compares the share of the archive already read with the time already spent; it ends the run with `time_limit` only when the projected end is past the overall limit **continuously** for the hold time (default 60 s), and it does not look at all during the first grace period (default 120 s). Both can be changed with `early.giveUpGraceMs` and `early.giveUpHoldMs`.
+
+**Changed**
+
+- When members were left out for size **and** there is another reason, `reason` now names the other reason with the highest priority, and `omitted.other` is `true`. When size is the only reason, `reason` is `oversize` as before.
+- The default limit of 100,000 members is unchanged.
+
+**Compatibility**
+
+- A request is rejected for unknown items (`bad_request`). **Sending the new `early` item to an older TerAtlas (v0.1.x) is therefore rejected.** Send it only to v0.2.0 or later.
+- `"v":1` is unchanged. Result lines gain one optional item, `omitted`.
+
+**Downloads**
+
+- Linux (amd64, arm64), with `SHA256SUMS` to check the files. How to install: see the README.
+
 ## v0.1.0
 
 First release. TerAtlas is a carrier for virus scanning of large archives, used together with the ClamAV® antivirus engine.
@@ -32,6 +56,30 @@ First release. TerAtlas is a carrier for virus scanning of large archives, used 
 ---
 
 # 変更履歴
+
+## v0.2.0
+
+大きすぎて外した中身の数を結果に載せ、とても大きい入れ物のための、頼んだときだけ動く2つの動きを足しました。新しい項目を使わない依頼は、下に書く結果の `omitted` の1行を除いて、v0.1.0 と同じ結果になります。
+
+**新しいこと**
+
+- **結果の `omitted`**：中身1つの大きさの上限（`maxMemberBytes`。初期値 2,000,000,000 バイト）を超えて外した中身があるとき、結果に `"omitted":{"oversize":3,"other":false}` が付きます。外した中身の数と、そのほかにも調べきれなかった理由があるか（`other`）です。付くのは `skipped_archive` のときで、数が1以上のときだけです。検査エンジンが止まって中身をやり直しても、二重に数えません。結果は `skipped_archive` のままで、`clean` にはなりません。
+- **`early.omitOversize`（依頼・頼んだときだけ）**：目次（zip）やヘッダー（tar・tar.gz）の大きさで、中身1つの上限を超えると分かる中身を、**流す前に**外します。zip は、その中身のバイトを取り寄せもせず、中身の直後から読みを続けます。外した中身は、展開後の合計に数えません。gz（1本）は今のまま（流しながら数える）です。
+- **`early.giveUp`（依頼・頼んだときだけ）**：全体の時間の上限までに終わりそうにないと見えたら、早めにやめます。読んだ割合と経った時間から終わりを見積もり、見積もりが全体の上限を超える状態が、待ち時間（既定 60 秒）のあいだ**続けて**いるときだけ、`time_limit` で終えます。始めの見ない間（既定 120 秒）は、まったく見ません。2つとも `early.giveUpGraceMs`・`early.giveUpHoldMs` で変えられます。
+
+**変わったこと**
+
+- 大きさで外した中身が**あり**、ほかの理由も重なるとき、`reason` には、ほかの理由のうち優先が一番高いものが入り、`omitted.other` が `true` になります。大きさだけが理由のときは、これまでどおり `reason` は `oversize` です。
+- 中身の数の上限（既定 100,000）は変えていません。
+
+**互換について**
+
+- 依頼は、知らない項目を断ります（`bad_request`）。**新しい `early` を古い TerAtlas（v0.1.x）に送ると、断られます。** v0.2.0 以降にだけ送ってください。
+- `"v":1` は変えていません。結果の行には、省ける項目 `omitted` が1つ増えるだけです。
+
+**配る物**
+
+- Linux（amd64・arm64）の実行ファイルと、確かめ用の `SHA256SUMS`。入れ方は README を見てください。
 
 ## v0.1.0
 

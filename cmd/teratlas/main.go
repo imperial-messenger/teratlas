@@ -12,7 +12,7 @@ import (
 	"github.com/imperial-messenger/teratlas/internal/job"
 )
 
-// version は、配る物を組み立てるときに -ldflags "-X main.version=v0.1.0" で埋め込む。
+// version は、配る物を組み立てるときに -ldflags "-X main.version=v0.2.0" で埋め込む。
 var version string
 
 func main() {
@@ -31,7 +31,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return job.Main(args, stdin, stdout, stderr)
 }
 
-// versionString は、埋め込んだ版、Go が持つ版の情報（go install …@v0.1.0 など）、"dev" の順に選ぶ。
+// versionString は、埋め込んだ版、Go が持つ版の情報（go install …@v0.2.0 など）、"dev" の順に選ぶ。
 func versionString(embedded string, info *debug.BuildInfo) string {
 	if embedded != "" {
 		return embedded

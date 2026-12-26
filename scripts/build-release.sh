@@ -4,7 +4,7 @@
 # 作る物：Linux の amd64・arm64 と macOS の arm64 の実行ファイル（-trimpath・外の部品なし）と、sha256 の一覧（SHA256SUMS）。
 # 環境変数：
 #   TARGETS  作る先を "OS/CPU" の空白区切りで選ぶ（例："linux/amd64 linux/arm64"。無ければ上の3つ）。
-#   VERSION  埋め込む版（例：v0.1.0。無ければ埋め込まない）。
+#   VERSION  埋め込む版（例：v0.2.0。無ければ埋め込まない）。
 # 出力のフォルダー（dist/）は .gitignore に入っていて、commit しない。ネットには出ない。
 # 出力のフォルダーの中の、同じ名前の物は上書きする（フォルダーごと消すことはしない）。
 set -euo pipefail
