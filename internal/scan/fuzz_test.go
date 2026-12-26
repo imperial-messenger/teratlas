@@ -99,6 +99,107 @@ func stdlibAccepts(data []byte) bool {
 	return true
 }
 
+// headBuf は、書かれた先頭の 1MiB だけ覚える（超えたら over を立てて、覚えは捨てる）。
+type headBuf struct {
+	b    []byte
+	over bool
+}
+
+func (h *headBuf) Write(p []byte) (int, error) {
+	if h.over {
+		return len(p), nil
+	}
+	if len(h.b)+len(p) > 1<<20 {
+		h.over, h.b = true, nil
+		return len(p), nil
+	}
+	h.b = append(h.b, p...)
+	return len(p), nil
+}
+
+// stdlibAcceptsNested は、stdlibAccepts に加えて、中身が入れ物なら、その中身も（nest の深さまで）
+// 標準の道具が最後まで正しく読めるかを見る。1MiB を超える中身は、判断できないので通す。
+func stdlibAcceptsNested(data []byte, nest int) bool {
+	member := func(r io.Reader) bool {
+		var hb headBuf
+		if _, err := io.Copy(&hb, r); err != nil {
+			return false
+		}
+		if hb.over || nest <= 0 {
+			return true
+		}
+		head := hb.b
+		if len(head) > 1024 {
+			head = head[:1024]
+		}
+		switch scan.Detect(head) {
+		case scan.FormatZip, scan.FormatTar, scan.FormatGz:
+			return stdlibAcceptsNested(hb.b, nest-1)
+		}
+		return true
+	}
+	head := data
+	if len(head) > 1024 {
+		head = head[:1024]
+	}
+	switch scan.Detect(head) {
+	case scan.FormatZip:
+		zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			return false
+		}
+		for _, f := range zr.File {
+			rc, err := f.Open()
+			if err != nil {
+				return false
+			}
+			ok := member(rc)
+			_ = rc.Close()
+			if !ok {
+				return false
+			}
+		}
+	case scan.FormatTar:
+		tr := tar.NewReader(bytes.NewReader(data))
+		for {
+			_, err := tr.Next()
+			if err == io.EOF {
+				break
+			}
+			if err != nil || !member(tr) {
+				return false
+			}
+		}
+	case scan.FormatGz:
+		gr, err := gzip.NewReader(bytes.NewReader(data))
+		if err != nil {
+			return false
+		}
+		var hb headBuf
+		if _, err := io.Copy(&hb, gr); err != nil {
+			return false
+		}
+		if hb.over {
+			return true
+		}
+		// 展開した流れが tar なら、同じ深さの tar として開く（そうでなければ、1本の中身）。
+		head := hb.b
+		if len(head) > 1024 {
+			head = head[:1024]
+		}
+		if scan.Detect(head) == scan.FormatTar {
+			return stdlibAcceptsNested(hb.b, nest)
+		}
+		if nest > 0 {
+			switch scan.Detect(head) {
+			case scan.FormatZip, scan.FormatGz:
+				return stdlibAcceptsNested(hb.b, nest-1)
+			}
+		}
+	}
+	return true
+}
+
 // extraFuzzSeeds は、FuzzScan の種に足したい入れ物を作る関数の置き場（ほかのテストファイルの init から足す）。
 var extraFuzzSeeds []func(testing.TB) []byte
 
@@ -139,10 +240,13 @@ func FuzzScan(f *testing.F) {
 		// 流す前に外す動きも同じ守りの中（上限を小さくして、外す所を通りやすくする）。
 		small := lim
 		small.MaxMemberBytes = 200
+		deep := lim
+		deep.MaxDepth = 3
 		for _, c := range []struct {
 			lim   scan.Limits
 			early bool
-		}{{lim, false}, {lim, true}, {small, true}} {
+			nest  int // 標準の道具で読み確かめる入れ子の深さ（上限の深さに合わせる）
+		}{{lim, false, 1}, {lim, true, 1}, {small, true, 1}, {deep, false, 3}} {
 			res := scan.Run(context.Background(), scan.Config{
 				Source: newMem(data), Limits: c.lim, Engine: memEngine{}, ChunkBytes: 512, ProgressEvery: time.Hour,
 				OmitOversizeEarly: c.early,
@@ -150,7 +254,7 @@ func FuzzScan(f *testing.F) {
 			if res.ErrorKind == scan.ErrInternal {
 				t.Fatalf("想定外の失敗（パニック）")
 			}
-			if res.Result == scan.ResultClean && !stdlibAccepts(data) {
+			if res.Result == scan.ResultClean && !stdlibAcceptsNested(data, c.nest) {
 				t.Fatalf("clean を出したが、標準の道具は壊れていると言う")
 			}
 			if res.Omitted != nil && (res.Result != scan.ResultSkipped || res.Omitted.Oversize < 1) {

@@ -29,6 +29,7 @@ type zipEntry struct {
 	crc           uint32
 	csize, usize  uint64
 	lhoff         uint64
+	dirName       bool // 名前の終わりが「/」
 }
 
 var errBadMember = errors.New("bad member")
@@ -153,6 +154,7 @@ func (st *state) readZipDir(ra io.ReaderAt, size int64) ([]zipEntry, int64, erro
 		if next > len(cd) {
 			return nil, 0, skip(ReasonUnreadable)
 		}
+		e.dirName = nl > 0 && cd[pos+46+nl-1] == '/'
 		extra := cd[pos+46+nl : pos+46+nl+el]
 		if e.usize == 0xFFFFFFFF || e.csize == 0xFFFFFFFF || e.lhoff == 0xFFFFFFFF || disk == 0xFFFF {
 			var err error
@@ -353,6 +355,11 @@ func (st *state) walkZip(ra io.ReaderAt, ents []zipEntry, cdOff int64, depth int
 			}
 			if n := st.c.members.Add(1); n > st.lim.MaxMembers {
 				return skipGlobal(ReasonTooMany)
+			}
+
+			if e.dirName && e.usize != 0 {
+				// 読み方が分かれる形。中身は流すが、clean にはしない。
+				st.out.addSkip(ReasonUnreadable)
 			}
 
 			windowed := false

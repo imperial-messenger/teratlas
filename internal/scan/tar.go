@@ -75,10 +75,10 @@ func (st *state) scanTar(br *bufio.Reader, depth int, reopen func(off int64) (*b
 			known = false
 			continue
 		}
-		if st.cfg.OmitOversizeEarly && hdr.Typeflag == tar.TypeReg && hdr.Size > st.maxMember {
+		if st.cfg.OmitOversizeEarly && hasData(hdr) && hdr.Size > st.maxMember {
 			// ヘッダーの大きさで、1つの上限を超えると分かる中身。流さずに数えて外す（読み捨ては今のまま）。
 			st.out.addSkip(ReasonOversize)
-		} else if hdr.Typeflag == tar.TypeReg && hdr.Size != 0 {
+		} else if hasData(hdr) {
 			dataStart := tr0.total
 			var rewind func() error
 			if known {
@@ -132,6 +132,19 @@ func (st *state) scanTar(br *bufio.Reader, depth int, reopen func(off int64) (*b
 			return err
 		}
 	}
+}
+
+// hasData は、読み口から中身が出てくる型か。出てくる中身は、型によらず全部流す。
+// リンク・特別なファイル・フォルダーは、大きさが書いてあっても中身は出ない。
+func hasData(h *tar.Header) bool {
+	if h.Size == 0 {
+		return false
+	}
+	switch h.Typeflag {
+	case tar.TypeLink, tar.TypeSymlink, tar.TypeChar, tar.TypeBlock, tar.TypeDir, tar.TypeFifo, tar.TypeXGlobalHeader:
+		return false
+	}
+	return true
 }
 
 func isSparse(h *tar.Header) bool {
