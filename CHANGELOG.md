@@ -5,7 +5,7 @@
 
 ## v0.2.0
 
-Reports how many members were left out for being too large, and adds two opt-in behaviours for very large archives. A request that does not use the new items gets the same results as v0.1.0, except for the extra `omitted` line described below.
+Reports how many members were left out for being too large, and adds two opt-in behaviours for very large archives. A request that does not use the new items behaves as in v0.1.0, with the differences described below: the extra `omitted` line, the `reason` change, and archives that are no longer reported as `clean` (see Changed).
 
 **New**
 
@@ -17,6 +17,7 @@ Reports how many members were left out for being too large, and adds two opt-in 
 
 - When members were left out for size **and** there is another reason, `reason` now names the other reason with the highest priority, and `omitted.other` is `true`. When size is the only reason, `reason` is `oversize` as before.
 - The default limit of 100,000 members is unchanged.
+- Fixed: some malformed or unusual archives could be reported as `clean`; they are now inspected fully or reported as `skipped_archive`.
 
 **Compatibility**
 
@@ -59,7 +60,7 @@ First release. TerAtlas is a carrier for virus scanning of large archives, used 
 
 ## v0.2.0
 
-大きすぎて外した中身の数を結果に載せ、とても大きい入れ物のための、頼んだときだけ動く2つの動きを足しました。新しい項目を使わない依頼は、下に書く結果の `omitted` の1行を除いて、v0.1.0 と同じ結果になります。
+大きすぎて外した中身の数を結果に載せ、とても大きい入れ物のための、頼んだときだけ動く2つの動きを足しました。新しい項目を使わない依頼の動きは v0.1.0 と同じですが、下に書く違いがあります：結果の `omitted` の1行、`reason` の変わり、そして一部の壊れた形や型の違う中身が `clean` にならなくなったことです（「変わったこと」を見てください）。
 
 **新しいこと**
 
@@ -71,6 +72,7 @@ First release. TerAtlas is a carrier for virus scanning of large archives, used 
 
 - 大きさで外した中身が**あり**、ほかの理由も重なるとき、`reason` には、ほかの理由のうち優先が一番高いものが入り、`omitted.other` が `true` になります。大きさだけが理由のときは、これまでどおり `reason` は `oversize` です。
 - 中身の数の上限（既定 100,000）は変えていません。
+- 直したこと：一部の壊れた入れ物や変わった形の入れ物を `clean` と判定することがあったのを直しました。今は、全部を検査するか、`skipped_archive` になります。
 
 **互換について**
 
