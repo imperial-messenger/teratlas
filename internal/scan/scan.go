@@ -31,6 +31,11 @@ type Config struct {
 	ProgressEvery  time.Duration
 	Progress       func(Progress)
 	Requests       func() int64 // 取り寄せの要求の数（あれば）
+	// OmitOversizeEarly が真なら、目次・ヘッダーの大きさで1つの上限を超えると分かる中身は、
+	// 流さずに数えて外す（zip は、その中身のバイトを取り寄せずに飛ばす）。
+	OmitOversizeEarly bool
+	// GiveUp があれば、時間内に終わらないと見えたとき早めにやめる。
+	GiveUp *GiveUp
 }
 
 // Progress は、定期的に知らせる進み。
@@ -58,8 +63,31 @@ type Result struct {
 	Reason       string `json:"reason,omitempty"`
 	ErrorKind    string `json:"errorKind,omitempty"`
 	ScannedBytes *int64 `json:"scannedBytes"`
-	Stats        Stats  `json:"stats"`
+	// Omitted は、1つの大きさの上限を超えて外した中身があるときだけ付く（0 のときは出さない）。
+	Omitted *Omitted `json:"omitted,omitempty"`
+	Stats   Stats    `json:"stats"`
 }
+
+// Omitted は、大きさの上限を超えて外した中身の数。
+// Other は、その数のほかにも、検査しきれなかった理由があるとき true。
+type Omitted struct {
+	Oversize int64 `json:"oversize"`
+	Other    bool  `json:"other"`
+}
+
+// GiveUp は、時間内に終わらないと見えたら早めにやめる決め。
+type GiveUp struct {
+	// Grace は、始めのこの間は見ない（立ち上がりの遅さで誤ってやめないため）。
+	Grace time.Duration
+	// Hold は、終わりが全体の時間を超えそうだという見立てが、この間つづいたときだけやめる。
+	Hold time.Duration
+}
+
+// 早めにやめる決めの初期値。
+const (
+	DefaultGiveUpGrace = 2 * time.Minute
+	DefaultGiveUpHold  = time.Minute
+)
 
 type counters struct {
 	bytesRead atomic.Int64
@@ -68,6 +96,8 @@ type counters struct {
 	expanded  atomic.Int64
 	// waiting は、流し終えて、検査エンジンの答えを待っている中身の数。
 	waiting atomic.Int64
+	// skipped は、取り寄せずに飛ばしたバイト数（早めにやめる見立ての進みに足す）。
+	skipped atomic.Int64
 }
 
 type state struct {
@@ -85,6 +115,8 @@ type state struct {
 	nestedTotal int64
 	depthSeen   int
 	bufPool     sync.Pool
+	start       time.Time
+	size        int64
 }
 
 // Run は、1件の仕事を流して結果を返す。想定外（パニック）は error にして返し、clean にはしない。
@@ -100,7 +132,7 @@ func Run(parent context.Context, cfg Config) (res Result) {
 	if b, ok := cfg.Source.(interface{ BindContext(context.Context) }); ok {
 		b.BindContext(ctx)
 	}
-	st := &state{ctx: ctx, cfg: cfg, lim: lim, eng: cfg.Engine}
+	st := &state{ctx: ctx, cfg: cfg, lim: lim, eng: cfg.Engine, start: start, size: size}
 	st.src = &countingSource{src: cfg.Source, st: st}
 	chunk := cfg.ChunkBytes
 	if chunk <= 0 {
@@ -155,11 +187,24 @@ func (st *state) monitor(stop <-chan struct{}, cancel context.CancelCauseFunc) {
 	}
 	last := st.activity()
 	lastChange := time.Now()
+	var overSince time.Time // 終わりが時間の上限を超えそうだという見立てが始まった時刻
 	for {
 		select {
 		case <-stop:
 			return
 		case <-tick.C:
+			if g := st.cfg.GiveUp; g != nil {
+				if st.projectedOver(g) {
+					if overSince.IsZero() {
+						overSince = time.Now()
+					} else if time.Since(overSince) >= g.Hold {
+						cancel(errTimeLimit)
+						return
+					}
+				} else {
+					overSince = time.Time{}
+				}
+			}
 			// 答えを待っている間は、数えが増えなくても、止まったとは見ない（待ちの長さは、エンジンの
 			// 待ちの上限と全体の時間が決める）。待ち終えたら、そこからまた数える。
 			if st.c.waiting.Load() > 0 {
@@ -173,6 +218,25 @@ func (st *state) monitor(stop <-chan struct{}, cancel context.CancelCauseFunc) {
 			st.cfg.Progress(st.snapshot())
 		}
 	}
+}
+
+// projectedOver は、いまの進み方のまま続けたとき、終わりが全体の時間の上限を超えるかを見る。
+// 進みは「取り寄せたバイト＋取り寄せずに飛ばしたバイト」÷全体の大きさ。始めの Grace の間は見ない。
+// 読み終えた（割合が 1 以上）あとは、あとは検査エンジンの答え待ちなので見ない。
+func (st *state) projectedOver(g *GiveUp) bool {
+	elapsed := time.Since(st.start)
+	if elapsed < g.Grace || st.size <= 0 {
+		return false
+	}
+	done := st.c.bytesRead.Load() + st.c.skipped.Load()
+	if done >= st.size {
+		return false
+	}
+	if done <= 0 {
+		return true
+	}
+	projected := float64(elapsed) * float64(st.size) / float64(done)
+	return projected > float64(st.lim.OverallMs)*float64(time.Millisecond)
 }
 
 func (st *state) activity() int64 {
@@ -217,9 +281,15 @@ func (st *state) build(err error, start time.Time, size int64) Result {
 	case st.out.err != nil:
 		res.Result = ResultError
 		res.ErrorKind = st.out.err.Kind
-	case st.out.skip != "":
+	case st.out.skip != "" || st.out.oversize > 0:
 		res.Result = ResultSkipped
 		res.Reason = st.out.skip
+		if res.Reason == "" {
+			res.Reason = ReasonOversize
+		}
+		if st.out.oversize > 0 {
+			res.Omitted = &Omitted{Oversize: st.out.oversize, Other: st.out.skip != ""}
+		}
 		res.ScannedBytes = &size
 	default:
 		res.Result = ResultClean
@@ -311,12 +381,12 @@ func isRetry(err error) bool {
 
 // saved は、中身を流し始める前の数え。やり直すときに戻す（二重に数えない）。
 type saved struct {
-	members, expanded, nestedTotal int64
-	skip                           string
+	members, expanded, nestedTotal, oversize int64
+	skip                                     string
 }
 
 func (st *state) save() saved {
-	return saved{st.c.members.Load(), st.c.expanded.Load(), st.nestedTotal, st.out.skip}
+	return saved{st.c.members.Load(), st.c.expanded.Load(), st.nestedTotal, st.out.oversize, st.out.skip}
 }
 
 // restore は、数えを流し始める前に戻す。流した分（streamed）・取り寄せた分（bytesRead）は戻さない。
@@ -324,6 +394,7 @@ func (st *state) restore(s saved) {
 	st.c.members.Store(s.members)
 	st.c.expanded.Store(s.expanded)
 	st.nestedTotal = s.nestedTotal
+	st.out.oversize = s.oversize
 	st.out.skip = s.skip
 }
 

@@ -106,10 +106,17 @@ func reasonRank(reason string) int {
 type outcome struct {
 	infected string
 	err      *KindError
-	skip     string
+	// skip は、大きさで外した中身（oversize）以外の、検査しきれなかった理由のうち、優先が一番高い物。
+	skip string
+	// oversize は、1つの大きさの上限を超えて外した中身の数。
+	oversize int64
 }
 
 func (o *outcome) addSkip(reason string) {
+	if reason == ReasonOversize {
+		o.oversize++
+		return
+	}
 	if len(reason) > 40 {
 		reason = reason[:40]
 	}

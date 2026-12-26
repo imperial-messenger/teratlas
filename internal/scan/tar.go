@@ -75,7 +75,10 @@ func (st *state) scanTar(br *bufio.Reader, depth int, reopen func(off int64) (*b
 			known = false
 			continue
 		}
-		if hdr.Typeflag == tar.TypeReg && hdr.Size != 0 {
+		if st.cfg.OmitOversizeEarly && hdr.Typeflag == tar.TypeReg && hdr.Size > st.maxMember {
+			// ヘッダーの大きさで、1つの上限を超えると分かる中身。流さずに数えて外す（読み捨ては今のまま）。
+			st.out.addSkip(ReasonOversize)
+		} else if hdr.Typeflag == tar.TypeReg && hdr.Size != 0 {
 			dataStart := tr0.total
 			var rewind func() error
 			if known {

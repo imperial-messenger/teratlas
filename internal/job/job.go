@@ -57,6 +57,20 @@ type FetchSpec struct {
 	ChunkBytes int64 `json:"chunkBytes,omitempty"`
 }
 
+// EarlySpec は、早めに外す・早めにやめる動きの頼み。なければ、どちらも動かない。
+//
+//	"early": {"omitOversize": true, "giveUp": true, "giveUpGraceMs": 120000, "giveUpHoldMs": 60000}
+//
+// omitOversize は、目次・ヘッダーの大きさで1つの上限を超えると分かる中身を、流す前に外す。
+// giveUp は、時間内に終わらないと見えたら途中でやめる（結果は time_limit）。
+// giveUpGraceMs（始めの見ない間）・giveUpHoldMs（見立てが続いたときだけやめる間）は、0 か無しなら初期値。
+type EarlySpec struct {
+	OmitOversize  bool  `json:"omitOversize,omitempty"`
+	GiveUp        bool  `json:"giveUp,omitempty"`
+	GiveUpGraceMs int64 `json:"giveUpGraceMs,omitempty"`
+	GiveUpHoldMs  int64 `json:"giveUpHoldMs,omitempty"`
+}
+
 // Request は、依頼。
 type Request struct {
 	Type          string       `json:"type"`
@@ -70,6 +84,7 @@ type Request struct {
 	Fetch         FetchSpec    `json:"fetch"`
 	ProgressMs    int64        `json:"progressMs,omitempty"`
 	EngineRetryMs []int64      `json:"engineRetryMs,omitempty"`
+	Early         *EarlySpec   `json:"early,omitempty"`
 }
 
 // ParseRequest は、依頼の JSON を読んで確かめる。知らない項目・足りない項目は断る。
@@ -99,6 +114,9 @@ func ParseRequest(data []byte) (*Request, error) {
 		return nil, errors.New("bad request")
 	}
 	if !validFetchSpread(r.Fetch) {
+		return nil, errors.New("bad request")
+	}
+	if e := r.Early; e != nil && (e.GiveUpGraceMs < 0 || e.GiveUpHoldMs < 0) {
 		return nil, errors.New("bad request")
 	}
 	return &r, nil
@@ -243,6 +261,19 @@ func execute(req *Request, ctl *bufio.Reader, stdout, stderr io.Writer) int {
 	}
 	if httpSrc != nil {
 		cfg.Requests = httpSrc.Requests
+	}
+	if e := req.Early; e != nil {
+		cfg.OmitOversizeEarly = e.OmitOversize
+		if e.GiveUp {
+			g := &scan.GiveUp{Grace: scan.DefaultGiveUpGrace, Hold: scan.DefaultGiveUpHold}
+			if e.GiveUpGraceMs > 0 {
+				g.Grace = time.Duration(e.GiveUpGraceMs) * time.Millisecond
+			}
+			if e.GiveUpHoldMs > 0 {
+				g.Hold = time.Duration(e.GiveUpHoldMs) * time.Millisecond
+			}
+			cfg.GiveUp = g
+		}
 	}
 	var mu sync.Mutex
 	enc := json.NewEncoder(stderr)

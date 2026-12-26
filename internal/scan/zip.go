@@ -369,6 +369,12 @@ func (st *state) walkZip(ra io.ReaderAt, ents []zipEntry, cdOff int64, depth int
 				}
 			case e.method == 0 && e.usize != e.csize:
 				return skip(ReasonUnreadable)
+			case st.cfg.OmitOversizeEarly && e.usize > uint64(st.maxMember):
+				// 目次の大きさで、1つの上限を超えると分かる中身。流さずに数え、バイトも取り寄せずに、
+				// 中身の後ろから読み口を作り直す（読み捨てると、その分を取り寄せてしまう）。
+				st.out.addSkip(ReasonOversize)
+				st.c.skipped.Add(csize)
+				br = newBr(dataStart + csize)
 			case e.csize == 0 && e.usize == 0:
 				// 空の中身（フォルダーなど）。流す物は無い。
 			default:

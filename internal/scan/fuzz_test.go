@@ -136,14 +136,26 @@ func FuzzScan(f *testing.F) {
 			panic(fmt.Sprintf("全体の時間の上限を過ぎても終わらない入力：長さ %d・先頭 %x", len(data), data[:min(len(data), 64)]))
 		})
 		defer wd.Stop()
-		res := scan.Run(context.Background(), scan.Config{
-			Source: newMem(data), Limits: lim, Engine: memEngine{}, ChunkBytes: 512, ProgressEvery: time.Hour,
-		})
-		if res.ErrorKind == scan.ErrInternal {
-			t.Fatalf("想定外の失敗（パニック）")
-		}
-		if res.Result == scan.ResultClean && !stdlibAccepts(data) {
-			t.Fatalf("clean を出したが、標準の道具は壊れていると言う")
+		// 流す前に外す動きも同じ守りの中（上限を小さくして、外す所を通りやすくする）。
+		small := lim
+		small.MaxMemberBytes = 200
+		for _, c := range []struct {
+			lim   scan.Limits
+			early bool
+		}{{lim, false}, {lim, true}, {small, true}} {
+			res := scan.Run(context.Background(), scan.Config{
+				Source: newMem(data), Limits: c.lim, Engine: memEngine{}, ChunkBytes: 512, ProgressEvery: time.Hour,
+				OmitOversizeEarly: c.early,
+			})
+			if res.ErrorKind == scan.ErrInternal {
+				t.Fatalf("想定外の失敗（パニック）")
+			}
+			if res.Result == scan.ResultClean && !stdlibAccepts(data) {
+				t.Fatalf("clean を出したが、標準の道具は壊れていると言う")
+			}
+			if res.Omitted != nil && (res.Result != scan.ResultSkipped || res.Omitted.Oversize < 1) {
+				t.Fatalf("外した数の付き方がおかしい: %+v", res)
+			}
 		}
 	})
 }
